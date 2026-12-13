@@ -1,0 +1,12 @@
+{
+  "mcp": {
+    "maintain": {
+      "type": "remote",
+      "url": "http://localhost:4321/api/mcp",
+      "headers": {
+        "Authorization": "Bearer YOUR_TOKEN"
+      },
+      "enabled": true
+    }
+  }
+}

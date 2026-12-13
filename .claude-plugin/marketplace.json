@@ -1,0 +1,13 @@
+{
+  "name": "maintain",
+  "owner": {
+    "name": "Maintain contributors"
+  },
+  "plugins": [
+    {
+      "name": "maintain",
+      "source": "./plugins/claude-code",
+      "description": "Manage your Maintain projects from Claude Code"
+    }
+  ]
+}

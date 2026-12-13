@@ -1,0 +1,11 @@
+{
+  "mcpServers": {
+    "maintain": {
+      "type": "streamableHttp",
+      "url": "http://localhost:4321/api/mcp",
+      "headers": {
+        "Authorization": "Bearer YOUR_TOKEN"
+      }
+    }
+  }
+}

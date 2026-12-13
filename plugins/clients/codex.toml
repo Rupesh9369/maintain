@@ -1,0 +1,3 @@
+[mcp_servers.maintain]
+url = "http://localhost:4321/api/mcp"
+http_headers = { Authorization = "Bearer YOUR_TOKEN" }

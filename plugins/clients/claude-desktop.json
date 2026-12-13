@@ -1,0 +1,15 @@
+{
+  "mcpServers": {
+    "maintain": {
+      "command": "npx",
+      "args": [
+        "-y",
+        "mcp-remote",
+        "http://localhost:4321/api/mcp",
+        "--allow-http",
+        "--header",
+        "Authorization: Bearer YOUR_TOKEN"
+      ]
+    }
+  }
+}

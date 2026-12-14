@@ -72,7 +72,7 @@ export function Onboarding({ name, done }: { name: string; done: () => void }) {
   }
 
   return (
-    <Card title={step === 1 ? `Welcome, ${name}` : "Your first project"} sub={`Step ${step} of 2`}>
+    <Card title={step === 1 ? (name === "Me" ? "Welcome to Maintain" : `Welcome, ${name}`) : "Your first project"} sub={`Step ${step} of 2`}>
       <form onSubmit={submit} className="space-y-2">
         <input key={step} className="input" name="name" placeholder={step === 1 ? "Workspace name (e.g. My Studio)" : "Project name"} aria-label="Name" required autoFocus />
         {step === 2 && <FolderField />}

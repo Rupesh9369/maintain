@@ -13,7 +13,7 @@ export type Section = "home" | "projects" | "inbox" | "work" | "review";
 const RAIL: [Section, string][] = [["home", "Home"], ["projects", "Projects"], ["inbox", "Inbox"], ["work", "Workbench"], ["review", "Reviews"]];
 
 export function Rail(p: {
-  user: { name: string }; section: Section; width: number; unread: number; reviews: number; workspaces: Workspace[]; wsId: number;
+  user: { name: string; local?: boolean }; section: Section; width: number; unread: number; reviews: number; workspaces: Workspace[]; wsId: number;
   go: (s: Section) => void; toggleWide: () => void; preferences: () => void; settings: () => void; shortcuts: () => void;
   pickWorkspace: (id: number) => void; newWorkspace: () => void; logout: () => void;
 }) {
@@ -42,7 +42,7 @@ export function Rail(p: {
         {p.workspaces.map((w) => <Item key={w.id} menu="user-menu" label={`${/^(agent|data):/.test(w.icon) ? "" : w.icon} ${w.name}`.trim()} keys={w.id === p.wsId ? "✓" : ""} onClick={() => p.pickWorkspace(w.id)} />)}
         <Item menu="user-menu" label="+ New workspace" onClick={p.newWorkspace} />
         <hr />
-        <Item menu="user-menu" label="Log out" keys="Alt ⇧ Q" onClick={p.logout} />
+        {!p.user.local && <Item menu="user-menu" label="Log out" keys="Alt ⇧ Q" onClick={p.logout} />}
       </div>
 
       <div id="app-menu" popover="auto" className="menu bottom-10 left-2">
@@ -127,9 +127,9 @@ export function SettingsSidebar({ width, tab, open, back }: { width: number; tab
 
 export const PROJECT_PAGES: [string, [string, string, IconName][]][] = [
   ["", [["overview", "Overview", "home"], ["ask", "Ask", "chat"], ["assets", "Assets", "display"], ["stack", "Stack & features", "box"], ["issues", "All issues", "issues"]]],
-  ["Work", [["planning", "Planning", "calendar"], ["roadmap", "Roadmap", "views"], ["insights", "Insights", "display"], ["todo", "To do", "compose"], ["features", "Features", "bolt"], ["errors", "Errors", "inbox"], ["backlog", "Backlog", "views"], ["reviews", "Reviews", "review"], ["releases", "Releases", "play"], ["debt", "Tech debt", "tag"], ["security", "Security", "filter"], ["done", "Done", "issues"], ["cancelled", "Cancelled", "close"]]],
+  ["Work", [["github", "GitHub", "link"], ["pulls", "Pull requests", "review"], ["planning", "Planning", "calendar"], ["roadmap", "Roadmap", "views"], ["insights", "Insights", "display"], ["todo", "To do", "compose"], ["features", "Features", "bolt"], ["errors", "Errors", "inbox"], ["backlog", "Backlog", "views"], ["reviews", "Reviews", "review"], ["releases", "Releases", "play"], ["debt", "Tech debt", "tag"], ["security", "Security", "filter"], ["done", "Done", "issues"], ["cancelled", "Cancelled", "close"]]],
   ["Manage", [["chat", "Chat", "chat"], ["agents", "Agents", "members"], ["automations", "Automations", "bolt"], ["documents", "Documents", "doc"]]],
-  ["Code", [["files", "Files", "code"], ["pulls", "Pull requests", "review"], ["settings", "Settings", "dots"]]],
+  ["Code", [["files", "Files", "code"], ["settings", "Settings", "dots"]]],
   ["Grow", [["marketing", "Marketing", "bolt"]]],
   ["Launch", [["launch", "Launch list", "up"], ["changelog", "Changelog", "doc"]]],
 ];

@@ -97,6 +97,7 @@ This is a ${CATEGORY[project.category]} project. Keep it up to date as you work:
 
 ${project.category === "youtube" ? "This project plans YouTube videos: use list_videos, get_video, add_ideas, save_video (stage, script, publish_date, url) and log_views. Attach thumbnails or voice over with add_attachment and video_id.\n\n" : ""}You can manage everything here through these tools. New project: list_workspaces, then create_project with a folder path (make_folder true creates it).
 - Build agents with save_agent, automations with save_ai_automation (the user switches them on), documents with save_document (project_id).
+- GitHub: github_overview reads the active repository; github_do changes it, only when the owner has switched that on.
 - Launch checklist: add_launch_point adds the user's own points. Assets: save_fact kind asset for words; add_attachment with slot for pictures.
 - Also: inbox, search, reviews, move_issue, import_issues, delete_file.
 You can also change projects (update_project).

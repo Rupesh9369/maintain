@@ -39,6 +39,8 @@ npm run demo
 | --- | --- |
 | `demo@maintain.local` | `maintain-demo-123` |
 
+On your own computer no login is needed: the app opens as its owner. This applies to `npm start`, `npm run dev`, `start.bat` and `npx`, which listen on this computer only. Started any other way, from `start-phone`, or with `APP_HOSTS` or `REQUIRE_LOGIN=1` set, the app asks for the password.
+
 It creates a sample workspace and project. **The password is public**, so use it only to try the app. Without it, sign up on first launch: the first account is the owner of the computer and the only one that can link folders and run agents.
 
 ## Features

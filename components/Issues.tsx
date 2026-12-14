@@ -17,7 +17,7 @@ function Time({ ctx, id }: { ctx: Ctx; id: number }) {
 function BlockedBy({ ctx, issue, save }: { ctx: Ctx; issue: Issue; save: (patch: object) => void }) {
   const [others, setOthers] = useState<Issue[]>([]);
   useEffect(() => { rpc<Issue[]>("list_issues", { project_id: issue.project_id }).then(setOthers).catch(ctx.fail); }, [issue.project_id, ctx.version]);
-  const blockers = issue.blocked_by.split(",").filter(Boolean).map(Number);
+  const blockers = (issue.blocked_by ?? "").split(",").filter(Boolean).map(Number);
   return (
     <div className="space-y-1">
       {blockers.map((id) => (

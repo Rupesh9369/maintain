@@ -464,3 +464,80 @@ test("commits close tasks, time, safe runs, word search", async () => {
   await gitActions.approve_run(a, { id });
   assert.ok(existsSync(path.join(dir, "ai.txt")));
 });
+
+test("AI cannot change GitHub until the owner allows it", async () => {
+  const { runTool } = await import("../lib/assistant.ts");
+  const dir = mkdtempSync(path.join(os.tmpdir(), "pm-gh-"));
+  const { git } = await import("../lib/gitflow.ts");
+  await git(dir, ["init", "-q"]);
+  const ws = call(a, "create_workspace", { name: "Gh" }) as any;
+  const p = call(a, "create_project", { workspace_id: ws.id, name: "Gh", folder: dir }) as any;
+  // the model cannot pass the flag off itself
+  await assert.rejects(async () => runTool(a, "github_do", { project_id: p.id, action: "push", byAi: false }), /not allowed/);
+  hubActions.github_ai(a, { project_id: p.id, on: true });
+  await assert.rejects(async () => runTool(a, "github_do", { project_id: p.id, action: "commit", title: "x", files: [".env"] }), /secrets/);
+  call(a, "update_project", { id: p.id, folder: os.tmpdir() });
+  await assert.rejects(async () => hubActions.github_do(a, { project_id: p.id, action: "push", byAi: true }), /not allowed/);
+});
+
+test("the app opens without a login on this computer, not over the network", async () => {
+  const { localOwner, loginNeeded } = await import("../lib/local.ts");
+  assert.equal(localOwner(), a.user.id); // an existing owner keeps everything
+  assert.equal(loginNeeded(), true); // started by hand: ask
+  process.env.MAINTAIN_LOCAL = "1";
+  assert.equal(loginNeeded(), false);
+  for (const name of ["LAN", "APP_HOSTS", "REQUIRE_LOGIN"]) {
+    process.env[name] = "x";
+    assert.equal(loginNeeded(), true, name);
+    delete process.env[name];
+  }
+  delete process.env.MAINTAIN_LOCAL;
+});
+
+test("a project token stays in its project", async () => {
+  const { scopeArgs, scopeResult } = await import("../lib/scope.ts");
+  const { runTool } = await import("../lib/assistant.ts");
+  const base = mkdtempSync(path.join(os.tmpdir(), "pm-scope-"));
+  const ws = call(a, "create_workspace", { name: "Sc" }) as any;
+  const make = (name: string) => call(a, "create_project", { workspace_id: ws.id, name, folder: base }) as any;
+  const mine = make("Mine"), other = make("Other");
+  const theirs = call(a, "create_issue", { project_id: other.id, title: "secret" }) as any;
+  const note = call(a, "save_document", { workspace_id: ws.id, project_id: other.id, title: "Other notes" }) as any;
+
+  const token = (call(a, "add_api_token", { project_id: mine.id }) as any).token;
+  assert.equal(userByApiToken(token)?.only, mine.id);
+  assert.equal(userByApiToken((call(a, "add_api_token", {}) as any).token)?.only, null);
+  const bot = { ...a, source: "agent" as const, only: mine.id };
+  assert.throws(() => callTool(bot, "get_issue", { id: theirs.id }), /another project/);
+  assert.throws(() => callTool(bot, "save_document", { id: note.id, body: "x" }), /not found/i);
+  assert.throws(() => callTool(bot, "update_project", { id: other.id, name: "x" }), /another project/);
+  assert.throws(() => callTool(bot, "update_project", { id: mine.id, folder: os.tmpdir() }), /folder/);
+  await assert.rejects(async () => runTool(bot, "write_file", { project_id: other.id, path: "x", content: "x" }), /another project/);
+  assert.throws(() => scopeArgs(bot, "create_project", {}), /one project/);
+  assert.equal(scopeArgs(bot, "list_issues", { project_id: other.id }).project_id, mine.id);
+  assert.deepEqual((scopeResult(bot, "list_projects", callTool(bot, "list_projects", {})) as any[]).map((p) => p.id), [mine.id]);
+
+  // an AI with a full token cannot link a folder far from your projects
+  assert.throws(() => call({ ...a, source: "agent" }, "create_project", { workspace_id: ws.id, name: "Far", folder: process.cwd() }), /next to your existing projects/);
+});
+
+test("changes view lists, diffs and commits", async () => {
+  const { git } = await import("../lib/gitflow.ts");
+  const dir = mkdtempSync(path.join(os.tmpdir(), "pm-ch-"));
+  await git(dir, ["init", "-q"]);
+  await git(dir, ["config", "user.name", "t"]);
+  await git(dir, ["config", "user.email", "t@t"]);
+  writeFileSync(path.join(dir, "a.txt"), "one");
+  await git(dir, ["add", "-A"]);
+  await git(dir, ["commit", "-qm", "start"]);
+  writeFileSync(path.join(dir, "a.txt"), "two");
+  writeFileSync(path.join(dir, "b.txt"), "new");
+  const ws = call(a, "create_workspace", { name: "Ch2" }) as any;
+  const p = call(a, "create_project", { workspace_id: ws.id, name: "Ch2", folder: dir }) as any;
+  const now = await hubActions.git_changes(a, { project_id: p.id }) as any;
+  assert.deepEqual(now.files.map((f: any) => [f.path, f.added]).sort(), [["a.txt", 1], ["b.txt", 1]]);
+  assert.match((await hubActions.git_file(a, { project_id: p.id, path: "a.txt" }) as any).diff, /\+two/);
+  await assert.rejects(async () => hubActions.git_file(a, { project_id: p.id, path: "../x" }), /no changes/);
+  await hubActions.github_do(a, { project_id: p.id, action: "commit", title: "change", files: ["a.txt", "b.txt"] });
+  assert.equal((await hubActions.git_changes(a, { project_id: p.id }) as any).files.length, 0);
+});

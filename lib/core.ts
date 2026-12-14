@@ -20,7 +20,7 @@ export const MARKETING_KINDS = ["campaign", "content", "idea", "launch"];
 export const MARKETING_STATUSES = ["idea", "planned", "in_progress", "live", "done"];
 export const RELEASE_STATUSES = ["planned", "in_progress", "released"];
 
-export type Ctx = { user: User; source: "ui" | "agent" | "chat"; origin?: string };
+export type Ctx = { user: User; source: "ui" | "agent" | "chat"; origin?: string; only?: number | null };
 type Args = Record<string, any>;
 
 const str = (v: unknown, name: string, max = 200) => {
@@ -61,6 +61,7 @@ function project(ctx: Ctx, id: unknown) {
   const p = get("SELECT * FROM projects WHERE id=?", Number(id));
   if (!p) throw new AppError("Project not found", 404);
   role(ctx, p.workspace_id);
+  if (ctx.only && p.id !== ctx.only) throw new AppError("This token is for another project", 403);
   return p;
 }
 function issue(ctx: Ctx, id: unknown) {
@@ -73,12 +74,20 @@ const log = (ctx: Ctx, projectId: number, text: string) =>
 
 // Linking a folder exposes this computer's disk, so only the first account (the machine owner) may do it.
 const isHost = (ctx: Ctx) => get<{ id: number }>("SELECT min(id) id FROM users")!.id === ctx.user.id;
+/** Inside PROJECTS_DIR (default ~/MaintainProjects) or beside a project the owner linked; never a hidden or system folder. */
+function allowedForAi(real: string) {
+  const roots = [process.env.PROJECTS_DIR || path.join(os.homedir(), "MaintainProjects"), ...all<{ folder: string }>("SELECT folder FROM projects WHERE folder<>''").map((p) => path.dirname(p.folder))];
+  return roots.some((root) => {
+    const inside = path.relative(root, real);
+    return !!inside && !inside.startsWith("..") && !path.isAbsolute(inside) && !inside.split(path.sep).some((part) => part.startsWith(".") || part === "AppData");
+  });
+}
 function folder(ctx: Ctx, v: unknown, make = false) {
   const f = String(v ?? "").trim().replace(/^"|"$/g, "");
   if (!f) return "";
   if (!isHost(ctx) || ctx.source === "chat") throw new AppError("Only the computer's owner can link a folder", 403);
   // an agent starting a new project may ask for the folder to be made
-  if (make && path.isAbsolute(f)) mkdirSync(f, { recursive: true });
+  if (make && path.isAbsolute(f) && (ctx.source !== "agent" || allowedForAi(path.resolve(f)))) mkdirSync(f, { recursive: true });
   let real = "";
   try {
     if (statSync(f).isDirectory()) real = realpathSync(f);
@@ -87,6 +96,7 @@ function folder(ctx: Ctx, v: unknown, make = false) {
   const home = realpathSync(os.homedir());
   if (real === path.parse(real).root || !path.relative(real, home).startsWith("..") && !path.isAbsolute(path.relative(real, home)))
     throw new AppError("Choose a project folder, not a whole drive or your home folder");
+  if (ctx.source === "agent" && !allowedForAi(real)) throw new AppError("AI may only use folders next to your existing projects, or inside PROJECTS_DIR");
   return f;
 }
 
@@ -247,7 +257,9 @@ export const actions: Record<string, (ctx: Ctx, a: Args) => unknown> = {
   update_project: (ctx, a) => {
     const p = project(ctx, a.id);
     if (a.category !== undefined && a.category !== p.category) throw new AppError("A project's category cannot be changed");
+    if (ctx.only && a.folder !== undefined) throw new AppError("A project token cannot change the project's folder", 403);
     const f = projectFields(ctx, a, p.workspace_id, p.id);
+    if (a.folder !== undefined && folder(ctx, a.folder) !== p.folder) run("UPDATE projects SET ai_github=0 WHERE id=?", p.id);
     if (a.name !== undefined) f.name = str(a.name, "Project name", 80);
     if (a.folder !== undefined && a.folder !== p.folder) {
       f.folder = folder(ctx, a.folder);
@@ -803,7 +815,7 @@ function scoped(ctx: Ctx, table: "documents" | "views" | "automations", a: Args,
 /** Loads a row and checks the caller belongs to its workspace. */
 function owned(ctx: Ctx, table: "milestones" | "documents" | "views" | "automations" | "releases" | "attachments" | "videos" | "marketing" | "agents" | "facts" | "ai_automations", id: unknown) {
   const row = get(`SELECT * FROM ${table} WHERE id=?`, Number(id));
-  if (!row) throw new AppError("Not found", 404);
+  if (!row || (ctx.only && row.project_id !== ctx.only)) throw new AppError("Not found", 404);
   if (table === "milestones" || table === "releases" || table === "attachments" || table === "videos" || table === "marketing" || table === "agents" || table === "facts" || table === "ai_automations") project(ctx, row.project_id);
   else role(ctx, row.workspace_id);
   return row;

@@ -22,6 +22,8 @@ export const FILE_TOOLS = [
 ];
 // workspace-wide reading, from the same place as the app's own pages
 export const HUB_TOOLS = [
+  tool("github_overview", "The project's active GitHub repository: branch, commits, issues, pull requests, checks, releases, and whether you may change it", { project_id: n }, ["project_id"]),
+  tool("github_do", "Change the repository, only if the owner allowed it. action: pull, push, commit (title, files), create_pr (title, body, files), create_issue (title, body), comment_issue / close_issue / comment_pr / merge_pr / close_pr (number, body)", { project_id: n, action: s, title: s, body: s, number: n, files: { type: "array", items: s } }, ["project_id", "action"]),
   tool("semantic_search", "Find issues, documents and stack notes by meaning", { workspace_id: n, project_id: n, query: s }, ["workspace_id", "query"]),
   tool("inbox", "Messages and updates in the workspace inbox", { workspace_id: n }, ["workspace_id"]),
   tool("search", "Search issues, projects, documents, comments and file names", { workspace_id: n, query: s }, ["workspace_id", "query"]),
@@ -30,10 +32,12 @@ export const HUB_TOOLS = [
 export const APP_TOOLS = [...CHAT_TOOLS, ...GIT, ...HUB_TOOLS];
 
 export async function runTool(ctx: Ctx, name: string, args: any) {
-  const chat: Ctx = { user: ctx.user, source: "chat" };
+  const chat: Ctx = { user: ctx.user, source: "chat", only: ctx.only };
   // files and git belong to the computer's owner
-  const owner: Ctx = { user: ctx.user, source: "ui" };
+  const owner: Ctx = { user: ctx.user, source: "ui", only: ctx.only };
   if (name === "semantic_search") return semanticSearch(chat, Number(args?.workspace_id), Number(args?.project_id) || 0, String(args?.query ?? ""));
+  // byAi is set here, after the model's own arguments, so it cannot be turned off
+  if (name === "github_do") return hubActions.github_do(owner, { ...args, byAi: true });
   if ([...GIT, ...HUB_TOOLS].some((t) => t.name === name)) return hubActions[name](owner, args ?? {});
   if (FILE_TOOLS.some((t) => t.name === name)) {
     hostOnly(owner);
@@ -118,7 +122,7 @@ function overview(ctx: Ctx, projects: any[]) {
 
 /** A short picture of where the user is, so the model does not have to look up ids. */
 export function snapshot(ctx: Ctx, projectId: unknown, max = 60) {
-  const chat: Ctx = { user: ctx.user, source: "chat" };
+  const chat: Ctx = { user: ctx.user, source: "chat", only: ctx.only };
   const projects = call(chat, "list_projects", {}) as any[];
   const here = projects.find((p) => p.id === Number(projectId));
   const issues = here ? (call(chat, "list_issues", { project_id: here.id }) as any[]) : [];

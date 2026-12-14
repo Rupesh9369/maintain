@@ -70,7 +70,8 @@ export function userByApiToken(token?: string) {
   if (!token) return undefined;
   // remember that the agent really connected, so the app can stop offering to connect it
   run("UPDATE tokens SET used=CURRENT_TIMESTAMP WHERE hash=? AND used IS NULL", sha(token));
-  return get<User>(`SELECT ${FIELDS} FROM users u WHERE u.token_hash=? OR u.id=(SELECT user_id FROM tokens WHERE hash=?)`, sha(token), sha(token));
+  // `only` is the project a token was made for; a token from Settings has none
+  return get<User & { only: number | null }>(`SELECT ${FIELDS}, (SELECT project_id FROM tokens WHERE hash=?) AS only FROM users u WHERE u.token_hash=? OR u.id=(SELECT user_id FROM tokens WHERE hash=?)`, sha(token), sha(token), sha(token));
 }
 
 /** An extra token, so connecting one more agent never disconnects the others. */

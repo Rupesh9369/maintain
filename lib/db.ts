@@ -95,6 +95,7 @@ const COLUMNS: [string, string, string][] = [
   ["issues", "blocked_by", "TEXT NOT NULL DEFAULT ''"],
   ["issues", "done_at", "TEXT NOT NULL DEFAULT ''"],
   ["projects", "last_commit", "TEXT NOT NULL DEFAULT ''"],
+  ["projects", "ai_github", "INTEGER NOT NULL DEFAULT 0"],
   ["runs", "branch", "TEXT NOT NULL DEFAULT ''"],
   ["runs", "base", "TEXT NOT NULL DEFAULT ''"],
   ["agents", "ai", "TEXT NOT NULL DEFAULT ''"],

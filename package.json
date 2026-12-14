@@ -6,9 +6,9 @@
     "node": ">=24"
   },
   "scripts": {
-    "dev": "next dev -H 127.0.0.1 -p 4321",
+    "dev": "node bin/serve.mjs dev",
     "build": "next build",
-    "start": "next start -H 127.0.0.1 -p 4321",
+    "start": "node bin/serve.mjs",
     "test": "node --test tests/core.test.ts",
     "demo": "node bin/demo.mjs"
   },

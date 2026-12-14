@@ -2,6 +2,7 @@
 // A project's pull requests, through this computer's own git and GitHub CLI (no app of ours in between).
 import { useEffect, useState } from "react";
 import { rpc, shortDate, type Ctx, type Project } from "./api";
+import { Changes } from "./Changes";
 import { Badge, Empty, Icon, sure, toast } from "./ui";
 
 type PR = { number: number; title: string; state: string; url: string; headRefName: string; baseRefName: string; isDraft: boolean; createdAt: string; additions: number; deletions: number; changedFiles: number; author: { login: string } };
@@ -15,8 +16,7 @@ const Command = ({ text }: { text: string }) => (
   </div>
 );
 
-export function PullRequests({ ctx, project, children }: { ctx: Ctx; project: Project; children: React.ReactNode }) {
-  const [creating, setCreating] = useState(false);
+export function PullRequests({ ctx, project }: { ctx: Ctx; project: Project }) {
   const [gh, setGh] = useState<{ account: string; problem?: string } | null>(null);
   const [data, setData] = useState<{ repo: boolean; remote: string; prs: PR[] } | null>(null);
   const [error, setError] = useState("");
@@ -52,10 +52,9 @@ export function PullRequests({ ctx, project, children }: { ctx: Ctx; project: Pr
         {gh?.account && <span className="pill">GitHub: {gh.account}</span>}
         <button className="chipbtn" onClick={load}>Refresh</button>
         <button className="chipbtn" title='Commits saying "fixes CAL-3" move that task to review. This also runs by itself.' onClick={() => rpc("scan_commits", { project_id: project.id }).then((r) => toast(r.moved.length ? `Moved to review: ${r.moved.join(", ")}` : "No new commits name a task", "info")).catch(ctx.fail)}>Check commits</button>
-        <button className="btn py-1" aria-expanded={creating} onClick={() => setCreating(!creating)}>{creating ? "Close" : "New pull request"}</button>
       </div>
 
-      {creating && <section className="rounded-2xl border border-line bg-bg">{children}</section>}
+      <Changes ctx={ctx} project={project} done={load} />
 
       {gh && !gh.account && (
         <section className="space-y-2 rounded-2xl border border-line bg-bg p-4">

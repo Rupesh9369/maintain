@@ -3,6 +3,7 @@ import { AppError, checkOrigin, userByApiToken } from "@/lib/auth";
 import { CHAT_TOOLS, callTool } from "@/lib/core";
 import { FILE_TOOLS, HUB_TOOLS, runTool } from "@/lib/assistant";
 import { fail } from "@/lib/http";
+import { scopeArgs, scopeResult } from "@/lib/scope";
 
 export async function POST(req: Request) {
   try {
@@ -19,8 +20,10 @@ export async function POST(req: Request) {
     if (method === "tools/list") return reply({ tools: [...CHAT_TOOLS, ...FILE_TOOLS, ...HUB_TOOLS] });
     if (method === "tools/call") {
       try {
-        const ctx = { user, source: "agent" as const };
-        const out = [...FILE_TOOLS, ...HUB_TOOLS].some((t) => t.name === params?.name) ? await runTool(ctx, params.name, params.arguments) : callTool(ctx, params?.name, params?.arguments);
+        const ctx = { user, source: "agent" as const, only: user.only };
+        const extra = [...FILE_TOOLS, ...HUB_TOOLS].find((t) => t.name === params?.name);
+        const args = scopeArgs(ctx, params?.name, params?.arguments, extra?.inputSchema.properties);
+        const out = scopeResult(ctx, params?.name, extra ? await runTool(ctx, params.name, args) : callTool(ctx, params?.name, args));
         return reply({ content: [{ type: "text", text: JSON.stringify(out) }] });
       } catch (e) {
         if (!(e instanceof AppError)) throw e;

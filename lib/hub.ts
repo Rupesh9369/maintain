@@ -220,6 +220,104 @@ export const hubActions: Record<string, (ctx: Ctx, a: Args) => unknown> = {
     });
   },
 
+  // everything about the project's active repository, for the GitHub page and for AI tools
+  github_overview: async (ctx, a) => {
+    hostOnly(ctx);
+    const { folder, root } = await repo(ctx, a.project_id);
+    const aiAllowed = !!get<{ ai_github: number }>("SELECT ai_github FROM projects WHERE id=?", Number(a.project_id))?.ai_github;
+    const none = { account: "", repo: !!root, remote: "", branch: "", changed: 0, aiAllowed, info: null, commits: [], issues: [], prs: [], runs: [], releases: [] };
+    if (!root) return none;
+    const text = (bin: "git" | "gh", args: string[]) => tool(bin, folder, args).then((s) => s.trim(), () => "");
+    const remote = (await text("git", ["remote", "get-url", "origin"])).replace(/\/\/[^/@]+@/, "//");
+    const base = {
+      ...none, remote, branch: await text("git", ["rev-parse", "--abbrev-ref", "HEAD"]), changed: (await changed(folder)).length,
+      commits: (await text("git", ["log", "-n", "10", "--format=%h%x09%an%x09%cI%x09%s"])).split("\n").filter(Boolean).map((l) => { const [hash, who, when, ...message] = l.split("\t"); return { hash, who, when, message: message.join("\t") }; }),
+    };
+    if (!remote) return base;
+    let problem = "";
+    const json = async (args: string[], empty: unknown) => {
+      try { return JSON.parse(await tool("gh", folder, args)); } catch (e) { problem ||= (e as Error).message; return empty; }
+    };
+    const [info, issues, prs, runs, releases] = await Promise.all([
+      json(["repo", "view", "--json", "nameWithOwner,url,description,visibility,stargazerCount,forkCount,defaultBranchRef"], null),
+      json(["issue", "list", "--limit", "20", "--json", "number,title,url,author,createdAt"], []),
+      json(["pr", "list", "--limit", "10", "--json", "number,title,url,author,createdAt"], []),
+      json(["run", "list", "--limit", "6", "--json", "displayTitle,status,conclusion,url,workflowName"], []),
+      json(["release", "list", "--limit", "5", "--json", "tagName,name,publishedAt"], []),
+    ]);
+    const account = await text("gh", ["api", "user", "--jq", ".login"]);
+    return { ...base, account, problem: info ? "" : problem, info, issues, prs, runs, releases };
+  },
+  // the uncommitted work in the project folder, for the Changes view
+  git_changes: async (ctx, a) => {
+    hostOnly(ctx);
+    const { folder, root } = await repo(ctx, a.project_id);
+    const none = { repo: !!root, remote: false, branch: "", main: "", ahead: 0, files: [] };
+    if (!root) return none;
+    const text = (args: string[]) => tool("git", folder, args).then((s) => s.trim(), () => "");
+    const counts = new Map((await text(["diff", "--numstat", "--no-renames", "HEAD", "--", "."])).split("\n").filter(Boolean).map((l) => { const [added, removed, ...file] = l.split("\t"); return [file.join("\t"), { added: Number(added) || 0, removed: Number(removed) || 0 }]; }));
+    const files = (await changed(folder)).map((f) => {
+      let count = counts.get(f.path);
+      // a new file is not in the diff yet: all its lines are added
+      if (!count) try { count = { added: readFile(root, f.path).split("\n").length, removed: 0 }; } catch {}
+      return { ...f, ...(count ?? { added: 0, removed: 0 }), secret: SECRET.test(f.path) };
+    });
+    const main = (await text(["symbolic-ref", "--short", "refs/remotes/origin/HEAD"])).replace(/^origin\//, "");
+    return { ...none, remote: !!(await text(["remote", "get-url", "origin"])), branch: await text(["rev-parse", "--abbrev-ref", "HEAD"]), main, ahead: Number(await text(["rev-list", "--count", "@{u}..HEAD"])) || 0, files };
+  },
+  git_file: async (ctx, a) => {
+    hostOnly(ctx);
+    const { folder, root } = await repo(ctx, a.project_id);
+    const file = (await changed(folder)).find((f) => f.path === a.path);
+    if (!file) throw new AppError("That file has no changes");
+    if (file.state !== "??") return { diff: (await tool("git", root, ["--literal-pathspecs", "diff", "--no-color", "HEAD", "--", file.path])).slice(0, 100_000) };
+    return { diff: readFile(root, file.path).split("\n").map((l) => `+${l}`).join("\n").slice(0, 100_000) };
+  },
+
+  // the owner's switch, from the app only
+  github_ai: (ctx, a) => {
+    hostOnly(ctx);
+    linkedFolder(ctx, a.project_id);
+    run("UPDATE projects SET ai_github=? WHERE id=?", a.on === true ? 1 : 0, Number(a.project_id));
+    return { ok: true };
+  },
+  // every change to GitHub goes through here
+  github_do: async (ctx, a) => {
+    hostOnly(ctx);
+    const { folder, root } = await repo(ctx, a.project_id);
+    if (a.byAi && !get<{ ai_github: number }>("SELECT ai_github FROM projects WHERE id=?", Number(a.project_id))?.ai_github)
+      throw new AppError("The owner has not allowed AI to change this repository. They can switch it on in the project's GitHub page.", 403);
+    if (!root) throw new AppError("This folder is not a git repository");
+    const body = String(a.body ?? "").slice(0, 10_000);
+    const title = String(a.title ?? "").trim().slice(0, 200);
+    const files = (Array.isArray(a.files) ? a.files : []).map(String);
+    if (files.some((f: string) => SECRET.test(f))) throw new AppError("Those files look like secrets and will not be committed");
+    switch (a.action) {
+      case "pull": return { out: await tool("git", folder, ["pull", "--ff-only"]) };
+      case "push": return { out: await tool("git", folder, ["push", "-u", "origin", "HEAD"]) };
+      case "commit": {
+        const available = (await changed(folder)).map((f) => f.path);
+        if (!title || !files.length || files.some((f: string) => !available.includes(f))) throw new AppError("Give a message and pick changed files");
+        await tool("git", root, ["--literal-pathspecs", "add", "--", ...files]);
+        return { out: await tool("git", root, ["--literal-pathspecs", "commit", "-m", title, "--", ...files]) };
+      }
+      case "create_pr": return hubActions.create_pr(ctx, a);
+      case "switch_main": {
+        const main = (await tool("git", folder, ["symbolic-ref", "--short", "refs/remotes/origin/HEAD"]).catch(() => "origin/main")).trim().replace(/^origin\//, "");
+        return { out: await tool("git", folder, ["switch", main]) };
+      }
+      case "create_issue":
+        if (!title) throw new AppError("Give the issue a title");
+        return { url: (await tool("gh", folder, ["issue", "create", "--title", title, "--body", body])).trim() };
+      case "comment_issue": return { out: await tool("gh", folder, ["issue", "comment", prNumber(a.number), "--body", body || title]) };
+      case "close_issue": return { out: await tool("gh", folder, ["issue", "close", prNumber(a.number)]) };
+      case "comment_pr": return hubActions.pr_action(ctx, { ...a, action: "comment" });
+      case "merge_pr": return hubActions.pr_action(ctx, { ...a, action: "merge" });
+      case "close_pr": return hubActions.pr_action(ctx, { ...a, action: "close" });
+      default: throw new AppError("Unknown GitHub action");
+    }
+  },
+
   pr_list: async (ctx, a) => {
     hostOnly(ctx);
     const { folder, root } = await repo(ctx, a.project_id);

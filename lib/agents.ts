@@ -97,9 +97,9 @@ const stop = (child: ChildProcess) => {
  * Lets Claude read and change tasks here while it works: a token made for this one process, removed afterwards.
  * ponytail: only Claude gets it; OpenCode and Antigravity have no per-run MCP setting we rely on.
  */
-function connect(ctx: Ctx, agent: Agent) {
+function connect(ctx: Ctx, agent: Agent, projectId: number) {
   if (agent !== "claude" || !ctx.origin) return { args: [] as string[], close: () => {} };
-  const token = addApiToken(ctx.user.id);
+  const token = addApiToken(ctx.user.id, projectId);
   const file = path.join(os.tmpdir(), `pm-mcp-${randomBytes(8).toString("hex")}.json`);
   writeFileSync(file, JSON.stringify({ mcpServers: { pm: { type: "http", url: `${ctx.origin}/api/mcp`, headers: { Authorization: `Bearer ${token}` } } } }), { mode: 0o600 });
   return { args: ["--mcp-config", file, "--allowedTools", "mcp__pm"], close: () => { dropApiToken(token); rmSync(file, { force: true }); } };
@@ -175,7 +175,7 @@ async function agentChat(ctx: Ctx, a: Record<string, any>) {
     const results = [];
     for (const c of calls.slice(0, 30)) {
       try {
-        if (a.readOnly && !/^(list_|get_|read_|launch_|scan_|project_summary|add_comment|save_fact|update_issue)/.test(c.tool)) throw new AppError("This automation may only look and report");
+        if (a.readOnly && !/^(list_|get_|read_|launch_|scan_|github_overview|project_summary|add_comment|save_fact|update_issue)/.test(c.tool)) throw new AppError("This automation may only look and report");
         const out = await runTool(ctx, c.tool, c.args);
         tools.push({ name: c.tool, input: c.args });
         results.push(`${c.tool}: ${JSON.stringify(out).slice(0, 3000)}`);
@@ -273,7 +273,7 @@ async function startRun(ctx: Ctx, a: Record<string, any>) {
   if (issue.status !== "in_progress") call(ctx, "update_issue", { id: issue.id, status: "in_progress" });
 
   const { args, input } = command(agent, a.model, prompt, planning);
-  const link = connect(ctx, planning || safe ? "antigravity" : agent); // planning stays read-only
+  const link = connect(ctx, planning || safe ? "antigravity" : agent, issue.project_id); // planning stays read-only
   const child = spawn(BIN[agent], [...args, ...link.args], { cwd: workdir, env: env(planning), windowsHide: true });
   live.set(id, child);
   let output = "", rest = "", saved = 0, ended = false, stopped = false;

@@ -9,7 +9,7 @@ import { Files } from "@/components/Files";
 import { NewProject } from "@/components/NewProject";
 import { YouTube } from "@/components/YouTube";
 import { IssueMenu, type MenuAt } from "@/components/IssueMenu";
-import { Dashboard, GitHub, PlanDialog, Reviews, Workbench } from "@/components/Hub";
+import { Dashboard, PlanDialog, Reviews, Workbench } from "@/components/Hub";
 import { PlatformMark, PlatformPage, platformOf } from "@/components/Grow";
 import { ReviewIntro } from "@/components/ReviewIntro";
 import { Board, IssuePage, List } from "@/components/Issues";
@@ -25,6 +25,7 @@ import { AgentsGrid, InboxSidebar, PROJECT_SETTINGS, ProjectSettingsSidebar, Pro
 import { ProjectOverview } from "@/components/Projects";
 import { Media, Releases, Sprints } from "@/components/Saas";
 import { Insights, Roadmap, SavedViews, type Filter } from "@/components/Insights";
+import { GitHubPage } from "@/components/GitHubPage";
 import { AskProject } from "@/components/AskProject";
 import { Assets } from "@/components/Assets";
 import { AutomationsPage } from "@/components/AutomationsPage";
@@ -81,7 +82,7 @@ export default function Page() {
 
 type ChatState = { key: number; issue?: ChatIssue; projectId?: number; first?: string; persona?: string };
 
-function App({ user, logout }: { user: { id: number; name: string; email: string }; logout: () => void }) {
+function App({ user, logout }: { user: { id: number; name: string; email: string; local?: boolean }; logout: () => void }) {
   const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
   const [wsId, setWsId] = useState(0);
   const [projects, setProjects] = useState<Project[]>([]);
@@ -146,7 +147,13 @@ function App({ user, logout }: { user: { id: number; name: string; email: string
   useEffect(() => { if (error) { toast(error, "failed"); if (loaded) setError(""); } }, [error, loaded]);
   useEffect(() => { if (notice) { toast(notice, "success"); setNotice(""); } }, [notice]);
   const hasDraft = !!(draft.title || draft.description);
-  const unread = inbox.filter((m) => m.id > seen).length;
+  // every message about one task sits in a single entry, newest first
+  const threads = Object.values(inbox.reduce((all, m) => {
+    const key = m.issue_id || `m${m.id}`;
+    (all[key] ??= { ...m, messages: [] }).messages.push(m);
+    return all;
+  }, {} as Record<string, any>)).sort((a: any, b: any) => b.id - a.id) as any[];
+  const unread = threads.filter((m) => m.id > seen).length;
 
   useEffect(() => {
     rpc<Workspace[]>("list_workspaces").then((w) => {
@@ -194,11 +201,11 @@ function App({ user, logout }: { user: { id: number; name: string; email: string
       if (first || !r.rows.length) return;
       setFresh((list) => [...new Set([...list, ...r.rows.map((x) => x.project_id)])]);
       refresh();
-      for (const row of r.rows.slice(0, 3).reverse()) {
-        const line = `${row.project_name}: ${row.source} ${row.text}`;
-        toast(line, "info");
-        if (document.hidden && "Notification" in window && Notification.permission === "granted") new Notification("Maintain", { body: line, icon: "/icon.svg" });
-      }
+      // one pop-up however much changed
+      const names = [...new Set(r.rows.map((x) => x.project_name))].join(", ");
+      const line = r.rows.length === 1 ? `${names}: ${r.rows[0].source} ${r.rows[0].text}` : `${names}: ${r.rows.length} changes, latest "${r.rows[0].text}"`;
+      toast(line, "info");
+      if (document.hidden && "Notification" in window && Notification.permission === "granted") new Notification("Maintain", { body: line, icon: "/icon.svg", tag: "maintain" });
     }).catch(() => {});
     check();
     const t = setInterval(check, 4000);
@@ -273,7 +280,7 @@ function App({ user, logout }: { user: { id: number; name: string; email: string
     ...projects.map((p) => ({ group: "Projects", label: `Open ${p.name}`, icon: "box" as const, run: run(() => openProject(p.id)) })),
     { group: "Help", label: "Keyboard shortcuts", icon: "display", keys: "Ctrl /", run: run(() => setHelp(true)) },
     { group: "Help", label: "Customize sidebar", icon: "filter", run: run(() => setCustomizing(true)) },
-    { group: "Account", label: "Log out", icon: "close", keys: "Alt ⇧ Q", run: logout },
+    ...(user.local ? [] : [{ group: "Account", label: "Log out", icon: "close" as const, keys: "Alt ⇧ Q", run: logout }]),
   ];
 
   // re-subscribed on every render so the handler always sees current state
@@ -452,7 +459,7 @@ function App({ user, logout }: { user: { id: number; name: string; email: string
           ) : section === "projects" ? (
             <ProjectsSidebar width={sideWidth} projects={projects} open={openProject} all={() => go("projects")} newProject={() => setCreating("project")} />
           ) : section === "inbox" ? (
-            <InboxSidebar width={sideWidth} items={[...inbox, WELCOME]} seen={seen} picked={mail || inbox[0]?.id || -1} pick={(id) => { setMail(id); setOpenId(0); }} />
+            <InboxSidebar width={sideWidth} items={[...threads, WELCOME]} seen={seen} picked={mail || threads[0]?.id || -1} pick={(id) => { setMail(id); setOpenId(0); }} />
           ) : section === "work" ? (
             <WorkbenchSidebar width={sideWidth} fresh={() => setThread(`wb-${Date.now()}`)}>
               <ChatList wsId={wsId} chats={chats} setChats={setChats} picked={thread} pick={(id) => { setThread(id); setOpenId(0); }} notify={setNotice} />
@@ -542,7 +549,7 @@ function App({ user, logout }: { user: { id: number; name: string; email: string
               {view === "notfound" && <Empty kind="notfound" text="This page does not exist" action="Go home" onAction={() => go("overview")} />}
               {view === "projects" && workspace && <Dashboard cardsOnly ctx={ctx} name={workspace.name} open={openProject} create={() => setCreating("project")} canDelete={workspace.role === "owner"} />}
               {view === "overview" && workspace && <Dashboard ctx={ctx} name={workspace.name} icon={workspace.icon} issues={issues} openIssue={setOpenId} open={openProject} create={() => setCreating("project")} canDelete={workspace.role === "owner"} />}
-              {view === "inbox" && <Message item={[...inbox, WELCOME].find((m) => m.id === mail) ?? inbox[0] ?? WELCOME} read={() => { if (inbox[0] && inbox[0].id > seen) setSeen(inbox[0].id); }} open={setOpenId} />}
+              {view === "inbox" && <Message item={[...threads, WELCOME].find((m) => m.id === mail) ?? threads[0] ?? WELCOME} read={() => { if (inbox[0] && inbox[0].id > seen) setSeen(inbox[0].id); }} open={setOpenId} />}
               {view === "work" && (
                 <div className="flex h-full">
                   <AgentPanel key={thread} full thread={thread} projectId={chats.find((c) => c.id === thread)?.projectId ?? 0} ctx={ctx} close={() => go("overview")}
@@ -555,7 +562,7 @@ function App({ user, logout }: { user: { id: number; name: string; email: string
               {view === "review" && (
                 <>
                   {!reviewProject && <ReviewIntro ctx={ctx} review={() => openChat({ persona: "reviewer", projectId: projects[0]?.id, first: "Review everything that is in review: compare each with its issue and tell me what is wrong or ready." })} />}
-                  <Reviews ctx={ctx} projectId={reviewProject || undefined} open={setOpenId} github={(id) => openProject(id, "github")} />
+                  <Reviews ctx={ctx} projectId={reviewProject || undefined} open={setOpenId} github={(id) => openProject(id, "pulls")} />
                   {!reviewProject && <Workbench ctx={ctx} issues={issues.filter((i) => i.status === "in_progress")} open={setOpenId} />}
                 </>
               )}
@@ -619,7 +626,7 @@ function App({ user, logout }: { user: { id: number; name: string; email: string
                   {tab === "releases" && <Releases ctx={ctx} project={project} issues={issues.filter((i) => i.project_id === project.id)} open={setOpenId} ask={(first) => openChat({ first, persona: "planner" })} />}
                   {tab === "sprints" && <Sprints ctx={ctx} project={project} issues={issues.filter((i) => i.project_id === project.id)} open={setOpenId} ask={(first) => openChat({ first, persona: "planner" })} />}
                   
-                  {tab === "reviews" && <Reviews ctx={ctx} projectId={project.id} open={setOpenId} github={() => openTab("github")} />}
+                  {tab === "reviews" && <Reviews ctx={ctx} projectId={project.id} open={setOpenId} github={() => openTab("pulls")} />}
                   {tab === "documents" && <Documents key={project.id} ctx={ctx} projectId={project.id} onOpen={setDoc} beside={(id) => { setWorkProject(project.id); openPane({ key: `doc-${id}`, kind: "doc", id, projectId: project.id, title: doc?.title ?? "Document" }); setThread(`wb-${Date.now()}`); go("work"); }} />}
                   {(tab === "files" || tab === "media") && (
                     <div className="flex h-full flex-col">
@@ -629,7 +636,8 @@ function App({ user, logout }: { user: { id: number; name: string; email: string
                       <div className="min-h-0 flex-1 overflow-auto">{tab === "files" ? <Files key={`${project.id}-${project.folder}`} ctx={ctx} project={project} /> : <Media ctx={ctx} project={project} open={setOpenId} />}</div>
                     </div>
                   )}
-                  {(tab === "pulls" || tab === "github") && <PullRequests key={project.id} ctx={ctx} project={project}><GitHub ctx={ctx} project={project} /></PullRequests>}
+                  {tab === "github" && <GitHubPage key={project.id} ctx={ctx} project={project} goto={openTab} />}
+                  {tab === "pulls" && <PullRequests key={project.id} ctx={ctx} project={project} />}
                   
                 </>
               )}
@@ -708,7 +716,12 @@ function Message({ item, read, open }: { item: any; read: () => void; open: (id:
       <Maintain size={120} />
       <h2 className="text-2xl font-semibold">{item.title}</h2>
       <p className="text-mut">{item.issue_id ? `${item.project_name} · ${item.ref} · ${item.created} UTC` : "From Maintain"}</p>
-      <p className="text-sm whitespace-pre-wrap wrap-anywhere">{item.body}</p>
+      {(item.messages ?? [item]).map((m: any) => (
+        <div key={m.id} className="border-l-2 border-line pl-3">
+          {m.created && <p className="text-[11px] text-ash">{m.source} · {m.created} UTC</p>}
+          <p className="text-sm whitespace-pre-wrap wrap-anywhere">{m.body}</p>
+        </div>
+      ))}
       {item.issue_id ? <button className="btn" onClick={() => open(item.issue_id)}>Open {item.ref}</button> : null}
     </article>
   );
